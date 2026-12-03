@@ -2,7 +2,7 @@ SUMMARY = "Audioroute for AudioReach"
 LICENSE = "BSD-3-Clause"
 LIC_FILES_CHKSUM = "file://${UNPACKDIR}/${PN}-${PV}/LICENSE;md5=ef516c5438f1b599326a5e207572f477"
 
-SRCREV = "4fe616c713b1f30eb60ccd28fb71c5134f62a653"
+SRCREV = "8e56ff590b552c661a49fd7a2c56dafb6c0a05b2"
 PV = "0.0+git"
 SRC_URI = "git://github.com/AudioReach/audioreach-audio-utils.git;protocol=https;branch=main"
 
