@@ -26,4 +26,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run --repo "${GH_REPO}" --ref wrynose nightly_build.yml
+        run: gh workflow run --repo "${GH_REPO}" --ref nightly-build-wrynose nightly_build.yml
