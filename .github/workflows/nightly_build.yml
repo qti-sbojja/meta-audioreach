@@ -1,0 +1,99 @@
+---
+name: nightly_build
+run-name: "Nightly Build (${{ github.ref_name }})"
+
+on:
+  workflow_dispatch:
+  schedule:
+    # At 01:17 UTC every day - picked a random "minute" as the top of the
+    # hour can be busy in github. Scheduled workflows only run on the
+    # default branch, so the nightly build of wrynose is dispatched by
+    # nightly_build_wrynose.yml two hours later, which keeps the two
+    # branches from building at the same time.
+    - cron: "17 1 * * *"
+
+permissions:
+  contents: read
+
+# One nightly build per branch at a time; a late one waits for the running one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  load_parameters:
+    uses: ./.github/workflows/loading.yml
+
+  # The layers of ci/*.yml follow the branch of their repositories, so the
+  # flat builds of every target show a break of the latest layers.
+  flat_build:
+    needs: load_parameters
+    # The runners of the build jobs belong to AudioReach, a fork has none.
+    if: github.repository_owner == 'AudioReach'
+    uses: ./.github/workflows/build.yml
+    with:
+      build_matrix: ${{ needs.load_parameters.outputs.build_matrix }}
+      build_type: flat_build
+      sstate_cache_dir: /efs/qli/meta-audioreach
+
+  # One SDK per kernel is enough: the SDK of rb3gen2-core-kit builds the
+  # userspace of every target.
+  filter_sdk_matrix:
+    needs: load_parameters
+    runs-on: ubuntu-latest
+    outputs:
+      sdk_matrix: ${{ steps.filter.outputs.sdk_matrix }}
+    steps:
+      - id: filter
+        shell: bash
+        env:
+          BUILD_MATRIX: ${{ needs.load_parameters.outputs.build_matrix }}
+        run: |
+          SDK_MATRIX=$(jq -c '
+            map(select(.selector == "rb3gen2-core-kit"
+                       or .selector == "rb3gen2-core-kit-6.18"))
+          ' <<< "$BUILD_MATRIX")
+          echo "SDK matrix:"
+          jq . <<< "$SDK_MATRIX"
+          if [ "$(jq length <<< "$SDK_MATRIX")" -eq 0 ]; then
+            echo "::error::No rb3gen2-core-kit entry in the build matrix"
+            exit 1
+          fi
+          echo "sdk_matrix=$SDK_MATRIX" >> "$GITHUB_OUTPUT"
+
+  sdk_build:
+    needs: [load_parameters, filter_sdk_matrix, flat_build]
+    # Build the SDKs even when a flat build failed, to see both results.
+    if: >-
+      !cancelled() && github.repository_owner == 'AudioReach'
+      && needs.filter_sdk_matrix.result == 'success'
+    uses: ./.github/workflows/build.yml
+    with:
+      build_matrix: ${{ needs.filter_sdk_matrix.outputs.sdk_matrix }}
+      build_type: sdk_build
+      sstate_cache_dir: /efs/qli/meta-audioreach
+
+  # The LAVA tests are started by trigger_lava_on_success.yml from this
+  # artifact once the run is complete.
+  filter_test_matrix:
+    needs: load_parameters
+    runs-on: ubuntu-latest
+    outputs:
+      test_matrix: ${{ steps.filter.outputs.test_matrix }}
+    steps:
+      - id: filter
+        shell: bash
+        env:
+          BUILD_MATRIX: ${{ needs.load_parameters.outputs.build_matrix }}
+        run: |
+          FILTERED=$(jq -c 'map(select(.testing_enabled == true))' \
+                     <<< "$BUILD_MATRIX")
+          echo "Test matrix:"
+          jq . <<< "$FILTERED"
+          echo "$FILTERED" > test_matrix.json
+          echo "test_matrix=$FILTERED" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: test-matrix
+          path: test_matrix.json
