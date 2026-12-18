@@ -1,0 +1,29 @@
+---
+name: nightly_build_wrynose
+run-name: "Nightly Build Dispatcher (wrynose)"
+
+on:
+  workflow_dispatch:
+  schedule:
+    # At 03:17 UTC every day, two hours after the nightly build of master
+    # so the two branches do not build at the same time. Scheduled
+    # workflows only run on the default branch, so this workflow of master
+    # starts the nightly build of wrynose.
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-build:
+    # Forks do not run the schedule; a manual run works in any repository.
+    if: github.event_name != 'schedule' || github.repository_owner == 'AudioReach'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger the nightly build of wrynose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run --repo "${GH_REPO}" --ref wrynose nightly_build.yml
